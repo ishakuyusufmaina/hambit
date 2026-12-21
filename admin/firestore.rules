@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function member() {
+      return request.auth != null && exists(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
+    function role() {
+      return get(/databases/$(database)/documents/members/$(request.auth.uid)).data.role;
+    }
+    // Members are added only in the Firebase console.
+    match /members/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+    match /meta/{id} {
+      allow read: if member();
+      allow write: if member() && role() == 'mainafly';
+    }
+    match /items/{id} {
+      allow read: if member();
+      allow create, delete: if member() && role() == 'mainafly';
+      allow update: if member() && (role() == 'mainafly' || (
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','note','updatedAt','updatedBy'])
+        && (
+          (role() == 'director' && (resource.data.type == 'change' || resource.data.who != 'Mainafly'))
+          || (role() == 'school' && resource.data.approval == false && resource.data.who in ['School','Both'])
+        )
+      ));
+    }
+  }
+}
